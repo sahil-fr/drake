@@ -1,0 +1,6 @@
+{
+  "name": "FraudsWatchlist",
+  "description": "Verified scam report database, impersonation tracker, trusted middlemen directory, and Telegram Mini App for @FraudsWatchlist.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
