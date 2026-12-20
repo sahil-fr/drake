@@ -1,27 +1,30 @@
 """
-FraudsWatchlist — Standalone FastAPI + SQLite Backend Service
+FraudsWatchlist — Standalone FastAPI + Neon PostgreSQL Backend Service
+Uses DATABASE_URL from the server environment and performs read-only schema inspection
+without modifying or deleting existing records.
 Run locally with: uvicorn backend.main:app --host 0.0.0.0 --port 8000 --reload
 """
 
 from __future__ import annotations
 
 import os
-import sqlite3
+import re
 from contextlib import contextmanager
-from pathlib import Path
 from typing import Iterator, Literal, Optional
 from urllib.parse import urlparse
 
+import psycopg
+from psycopg.rows import dict_row
+from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, field_validator
 
+load_dotenv()
+
 ReportCategory = Literal["scams", "impersonation", "appealed"]
 DEFAULT_PROOF_URL = "https://t.me/FraudsWatchlist"
-
-BASE_DIR = Path(__file__).resolve().parent
-DB_PATH = Path(os.getenv("SQLITE_DB_PATH", str(BASE_DIR / "fraudswatchlist.db"))).resolve()
-DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+SAFE_IDENT_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_]*$")
 
 ALLOWED_ORIGINS = [
     origin.strip()
@@ -29,6 +32,22 @@ ALLOWED_ORIGINS = [
     if origin.strip()
 ]
 ADMIN_API_KEY = os.getenv("ADMIN_API_KEY", "").strip()
+
+
+def quote_ident(name: str) -> str:
+    if not SAFE_IDENT_RE.match(name):
+        raise ValueError(f"Unsafe SQL identifier: {name}")
+    return f'"{name}"'
+
+
+def get_database_url() -> str:
+    url = os.getenv("DATABASE_URL", "").strip()
+    if not url:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="DATABASE_URL environment variable is not configured.",
+        )
+    return url
 
 
 def normalize_username(raw: Optional[str]) -> str:
@@ -51,164 +70,126 @@ def validate_http_url(raw: Optional[str], fallback: str = DEFAULT_PROOF_URL) -> 
 
 
 @contextmanager
-def get_db() -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(str(DB_PATH))
-    conn.row_factory = sqlite3.Row
-    try:
+def get_conn() -> Iterator[psycopg.Connection]:
+    url = get_database_url()
+    with psycopg.connect(url, row_factory=dict_row) as conn:
         yield conn
-        conn.commit()
-    finally:
-        conn.close()
 
 
-def init_db() -> None:
-    with get_db() as conn:
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS reports (
-                id INTEGER PRIMARY KEY AUTOINCREMENT,
-                report_no TEXT NOT NULL,
-                category TEXT NOT NULL CHECK(category IN ('scams', 'impersonation', 'appealed')),
-                display_name TEXT NOT NULL,
-                username TEXT NOT NULL DEFAULT '',
-                uid TEXT NOT NULL,
-                amount REAL NOT NULL DEFAULT 0,
-                description TEXT NOT NULL,
-                proof_link TEXT NOT NULL DEFAULT 'https://t.me/FraudsWatchlist',
-                real_name TEXT,
-                real_username TEXT,
-                real_uid TEXT,
-                imp_name TEXT,
-                imp_username TEXT,
-                imp_uid TEXT,
-                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
-            )
-            """
-        )
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_category ON reports(category)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_uid ON reports(uid)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_reports_username ON reports(username)")
-
-        count = conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
-        if count == 0:
-            seed_reports = [
-                (
-                    "#34195",
-                    "scams",
-                    "x f v o z",
-                    "@xfvoz",
-                    "8818089459",
-                    0,
-                    "SCAMMER: ex-@mus1cfy (reported before) changed name & pfp. Offered same item via 2 accounts; 1st went offline as 2nd texted. Vouches show old name, likely bought. Chat wiped. Do not deal.",
-                    "https://t.me/FraudsWatchlist",
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                ),
-                (
-                    "#34194",
-                    "scams",
-                    "Zefew | IG Unbans",
-                    "@opposing",
-                    "6254198258",
-                    0,
-                    "Tried using a fake @will middleman in a private group chat to intercept an account transfer.",
-                    "https://t.me/FraudsWatchlist",
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                ),
-                (
-                    "#34193",
-                    "scams",
-                    "$",
-                    "@scawwycomboss",
-                    "8747938526",
-                    280,
-                    "Sent payment for an account he had listed; blocked buyer immediately after funds cleared.",
-                    "https://t.me/FraudsWatchlist",
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                ),
-                (
-                    "#34187",
-                    "impersonation",
-                    "Laugh MM",
-                    "",
-                    "7180377183",
-                    0,
-                    "Cloned display name and avatar of verified middleman Laugh MM (@laugh) with blank username.",
-                    "https://t.me/FraudsWatchlist",
-                    "Laugh MM",
-                    "@laugh",
-                    "6414906297",
-                    "Laugh MM",
-                    "N/A",
-                    "7180377183",
-                ),
-                (
-                    "#34182",
-                    "appealed",
-                    "Nodosum",
-                    "@officialised",
-                    "6899833005",
-                    0,
-                    "Dispute over middleman recommendation was reviewed and resolved by both parties.",
-                    "https://t.me/FraudsWatchlist",
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                    None,
-                ),
-            ]
-            conn.executemany(
-                """
-                INSERT INTO reports (
-                    report_no, category, display_name, username, uid, amount, description, proof_link,
-                    real_name, real_username, real_uid, imp_name, imp_username, imp_uid
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                seed_reports,
-            )
+def pick_col(cols: set[str], candidates: list[str]) -> Optional[str]:
+    lower_map = {c.lower(): c for c in cols}
+    for cand in candidates:
+        if cand in cols:
+            return cand
+        if cand.lower() in lower_map:
+            return lower_map[cand.lower()]
+    return None
 
 
-class ReportCreate(BaseModel):
-    report_no: Optional[str] = Field(default=None, max_length=24)
-    category: ReportCategory = "scams"
-    display_name: str = Field(..., min_length=1, max_length=120)
-    username: str = Field(default="", max_length=64)
-    uid: str = Field(..., min_length=1, max_length=40)
-    amount: float = Field(default=0, ge=0)
-    description: str = Field(..., min_length=3, max_length=2000)
-    proof_link: str = Field(default=DEFAULT_PROOF_URL, max_length=512)
-    real_name: Optional[str] = Field(default=None, max_length=120)
-    real_username: Optional[str] = Field(default=None, max_length=64)
-    real_uid: Optional[str] = Field(default=None, max_length=40)
-    imp_name: Optional[str] = Field(default=None, max_length=120)
-    imp_username: Optional[str] = Field(default=None, max_length=64)
-    imp_uid: Optional[str] = Field(default=None, max_length=40)
+def inspect_primary_table(conn: psycopg.Connection) -> tuple[Optional[str], dict[str, Optional[str]]]:
+    rows = conn.execute(
+        """
+        SELECT c.table_name, c.column_name
+        FROM information_schema.columns c
+        INNER JOIN information_schema.tables t
+          ON t.table_schema = c.table_schema AND t.table_name = c.table_name
+        WHERE c.table_schema = current_schema() AND t.table_type = 'BASE TABLE'
+        ORDER BY c.table_name, c.ordinal_position
+        """
+    ).fetchall()
 
-    @field_validator("username")
-    @classmethod
-    def _norm_user(cls, v: str) -> str:
-        return normalize_username(v)
+    grouped: dict[str, set[str]] = {}
+    for r in rows:
+        tname, cname = r["table_name"], r["column_name"]
+        if SAFE_IDENT_RE.match(tname) and SAFE_IDENT_RE.match(cname):
+            grouped.setdefault(tname, set()).add(cname)
 
-    @field_validator("proof_link")
-    @classmethod
-    def _val_proof(cls, v: str) -> str:
-        return validate_http_url(v, DEFAULT_PROOF_URL)
+    def score(name: str, cols: set[str]) -> int:
+        s = 0
+        ln = name.lower()
+        if ln == "reports":
+            s += 50
+        elif "report" in ln:
+            s += 30
+        elif "scam" in ln:
+            s += 20
+        for key in (["uid", "telegram_uid", "user_id"], ["username", "telegram_username"], ["description", "details", "reason"]):
+            if pick_col(cols, key):
+                s += 15
+        return s
+
+    best_table: Optional[str] = None
+    best_score = 0
+    for name, cols in grouped.items():
+        sc = score(name, cols)
+        if sc > best_score:
+            best_score = sc
+            best_table = name
+
+    if not best_table or best_score < 20:
+        return None, {}
+
+    cols = grouped[best_table]
+    return best_table, {
+        "id": pick_col(cols, ["id", "report_id"]),
+        "report_no": pick_col(cols, ["report_no", "report_number", "case_id"]),
+        "category": pick_col(cols, ["category", "report_type", "type"]),
+        "status": pick_col(cols, ["status", "report_status", "moderation_status"]),
+        "approved": pick_col(cols, ["approved", "is_approved", "verified"]),
+        "appeal_status": pick_col(cols, ["appeal_status", "appeal_state"]),
+        "display_name": pick_col(cols, ["display_name", "scammer_name", "name", "target_name"]),
+        "username": pick_col(cols, ["username", "scammer_username", "telegram_username", "tg_username"]),
+        "uid": pick_col(cols, ["uid", "telegram_uid", "tg_uid", "user_id", "scammer_uid", "telegram_id"]),
+        "amount": pick_col(cols, ["amount", "scam_amount", "loss_amount", "amount_usd"]),
+        "description": pick_col(cols, ["description", "details", "reason", "summary"]),
+        "proof_link": pick_col(cols, ["proof_link", "proof_url", "proof", "evidence_url"]),
+        "real_name": pick_col(cols, ["real_name", "original_name"]),
+        "real_username": pick_col(cols, ["real_username", "original_username"]),
+        "real_uid": pick_col(cols, ["real_uid", "original_uid"]),
+        "imp_name": pick_col(cols, ["imp_name", "impersonator_name"]),
+        "imp_username": pick_col(cols, ["imp_username", "impersonator_username"]),
+        "imp_uid": pick_col(cols, ["imp_uid", "impersonator_uid"]),
+        "created_at": pick_col(cols, ["created_at", "submitted_at", "timestamp"]),
+    }
+
+
+def map_row(row: dict, mapping: dict[str, Optional[str]]) -> dict:
+    cat_raw = str(row.get(mapping["category"] or "") or "").lower()
+    st_raw = str(row.get(mapping["status"] or "") or "").lower()
+    ap_raw = str(row.get(mapping["appeal_status"] or "") or "").lower()
+    if st_raw in ("appealed", "resolved") or ap_raw in ("appealed", "resolved", "approved") or "appeal" in cat_raw:
+        category = "appealed"
+    elif "imp" in cat_raw or (mapping["imp_uid"] and row.get(mapping["imp_uid"])):
+        category = "impersonation"
+    else:
+        category = "scams"
+
+    raw_id = row.get(mapping["id"] or "")
+    raw_no = str(row.get(mapping["report_no"] or "") or "").strip()
+    report_no = raw_no if raw_no.startswith("#") else (f"#{raw_no}" if raw_no else f"#{raw_id}")
+    username = normalize_username(str(row.get(mapping["username"] or "") or ""))
+    display_name = str(row.get(mapping["display_name"] or "") or "").strip() or username.lstrip("@") or "Unknown"
+
+    return {
+        "id": raw_id,
+        "report_no": report_no,
+        "category": category,
+        "display_name": display_name,
+        "username": username,
+        "uid": str(row.get(mapping["uid"] or "") or ""),
+        "amount": float(row.get(mapping["amount"] or "") or 0),
+        "description": str(row.get(mapping["description"] or "") or ""),
+        "proof_link": validate_http_url(str(row.get(mapping["proof_link"] or "") or "")),
+        "status": str(row.get(mapping["status"] or "")) if mapping["status"] and row.get(mapping["status"]) is not None else None,
+        "appeal_status": str(row.get(mapping["appeal_status"] or "")) if mapping["appeal_status"] and row.get(mapping["appeal_status"]) is not None else ("Resolved" if category == "appealed" else None),
+        "real_name": row.get(mapping["real_name"]) if mapping["real_name"] else None,
+        "real_username": row.get(mapping["real_username"]) if mapping["real_username"] else None,
+        "real_uid": str(row.get(mapping["real_uid"])) if mapping["real_uid"] and row.get(mapping["real_uid"]) is not None else None,
+        "imp_name": row.get(mapping["imp_name"]) if mapping["imp_name"] else None,
+        "imp_username": row.get(mapping["imp_username"]) if mapping["imp_username"] else None,
+        "imp_uid": str(row.get(mapping["imp_uid"])) if mapping["imp_uid"] and row.get(mapping["imp_uid"]) is not None else None,
+        "created_at": str(row.get(mapping["created_at"] or "") or ""),
+    }
 
 
 class StatusUpdate(BaseModel):
@@ -227,7 +208,7 @@ def verify_admin(
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or missing admin API key.")
 
 
-app = FastAPI(title="FraudsWatchlist API", version="1.0.0")
+app = FastAPI(title="FraudsWatchlist Neon PostgreSQL API", version="2.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -237,14 +218,15 @@ app.add_middleware(
     allow_headers=["Content-Type", "Authorization", "X-Admin-Key"],
 )
 
-init_db()
-
 
 @app.get("/api/health")
 def health():
-    with get_db() as conn:
-        count = conn.execute("SELECT COUNT(*) FROM reports").fetchone()[0]
-    return {"status": "ok", "engine": "sqlite", "reports_count": count}
+    with get_conn() as conn:
+        table, _ = inspect_primary_table(conn)
+        count = 0
+        if table:
+            count = conn.execute(f"SELECT COUNT(*) AS c FROM {quote_ident(table)}").fetchone()["c"]
+    return {"status": "ok", "engine": "postgresql", "table": table, "reports_count": count}
 
 
 @app.get("/api/reports")
@@ -252,38 +234,63 @@ def list_reports(
     category: Optional[ReportCategory] = Query(default=None),
     q: str = Query(default="", max_length=120),
     page: int = Query(default=1, ge=1),
-    limit: int = Query(default=10, ge=1, le=50),
+    limit: int = Query(default=6, ge=1, le=50),
 ):
-    conditions: list[str] = []
-    params: list[object] = []
+    with get_conn() as conn:
+        table, mapping = inspect_primary_table(conn)
+        if not table:
+            raise HTTPException(status_code=404, detail="No reports table found in PostgreSQL schema.")
 
-    if category:
-        conditions.append("category = ?")
-        params.append(category)
+        conditions: list[str] = []
+        params: list[object] = []
 
-    query_text = q.strip()
-    if query_text:
-        like = f"%{query_text}%"
-        bare_like = f"%{query_text.lstrip('@')}%"
-        conditions.append(
-            "(uid LIKE ? OR username LIKE ? OR display_name LIKE ? OR description LIKE ? "
-            "OR report_no LIKE ? OR real_username LIKE ? OR real_uid LIKE ? OR imp_username LIKE ? OR imp_uid LIKE ?)"
-        )
-        params.extend([bare_like, like, like, like, like, like, bare_like, like, bare_like])
+        if mapping["approved"]:
+            conditions.append(f"{quote_ident(mapping['approved'])} = TRUE")
+        elif mapping["status"]:
+            conditions.append(
+                f"LOWER(COALESCE({quote_ident(mapping['status'])}::text, '')) NOT IN ('pending', 'rejected', 'draft', 'denied', 'unverified')"
+            )
 
-    where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
-    offset = (page - 1) * limit
+        if category and mapping["category"]:
+            if category == "impersonation":
+                conditions.append(f"LOWER(COALESCE({quote_ident(mapping['category'])}::text, '')) LIKE %s")
+                params.append("%imp%")
+            elif category == "appealed":
+                conditions.append(f"LOWER(COALESCE({quote_ident(mapping['category'])}::text, '')) LIKE %s")
+                params.append("%appeal%")
+            else:
+                conditions.append(f"LOWER(COALESCE({quote_ident(mapping['category'])}::text, '')) LIKE %s")
+                params.append("%scam%")
 
-    with get_db() as conn:
-        total = conn.execute(f"SELECT COUNT(*) FROM reports {where_sql}", params).fetchone()[0]
+        query_text = q.strip()
+        if query_text:
+            like = f"%{query_text}%"
+            bare = f"%{query_text.lstrip('@')}%"
+            search_clauses = []
+            for key in ("uid", "username", "display_name", "description", "report_no"):
+                col = mapping.get(key)
+                if col:
+                    search_clauses.append(f"COALESCE({quote_ident(col)}::text, '') ILIKE %s")
+                    params.append(bare if key == "uid" else like)
+            if search_clauses:
+                conditions.append(f"({' OR '.join(search_clauses)})")
+
+        where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        order_col = mapping["created_at"] or mapping["id"]
+        order_sql = f"ORDER BY {quote_ident(order_col)} DESC" if order_col else ""
+        offset = (page - 1) * limit
+
+        total = conn.execute(
+            f"SELECT COUNT(*) AS c FROM {quote_ident(table)} {where_sql}", params
+        ).fetchone()["c"]
         rows = conn.execute(
-            f"SELECT * FROM reports {where_sql} ORDER BY id DESC LIMIT ? OFFSET ?",
+            f"SELECT * FROM {quote_ident(table)} {where_sql} {order_sql} LIMIT %s OFFSET %s",
             [*params, limit, offset],
         ).fetchall()
 
     total_pages = max(1, (total + limit - 1) // limit)
     return {
-        "items": [dict(r) for r in rows],
+        "items": [map_row(dict(r), mapping) for r in rows],
         "total": total,
         "page": page,
         "limit": limit,
@@ -291,99 +298,37 @@ def list_reports(
     }
 
 
-@app.post("/api/reports", status_code=status.HTTP_201_CREATED)
-def create_report(payload: ReportCreate):
-    with get_db() as conn:
-        max_id = conn.execute("SELECT COALESCE(MAX(id), 0) FROM reports").fetchone()[0]
-        report_no = payload.report_no or f"#{34190 + max_id + 1}"
-
-        real_name = payload.real_name if payload.category == "impersonation" else None
-        real_username = (
-            normalize_username(payload.real_username) or "N/A"
-            if payload.category == "impersonation"
-            else None
-        )
-        real_uid = payload.real_uid if payload.category == "impersonation" else None
-        imp_name = (payload.imp_name or payload.display_name) if payload.category == "impersonation" else None
-        imp_username = (
-            (normalize_username(payload.imp_username) or payload.username or "N/A")
-            if payload.category == "impersonation"
-            else None
-        )
-        imp_uid = (payload.imp_uid or payload.uid) if payload.category == "impersonation" else None
-
-        cur = conn.execute(
-            """
-            INSERT INTO reports (
-                report_no, category, display_name, username, uid, amount, description, proof_link,
-                real_name, real_username, real_uid, imp_name, imp_username, imp_uid
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """,
-            (
-                report_no,
-                payload.category,
-                payload.display_name.strip(),
-                payload.username,
-                payload.uid.strip(),
-                round(payload.amount, 2),
-                payload.description.strip(),
-                payload.proof_link,
-                real_name,
-                real_username,
-                real_uid,
-                imp_name,
-                imp_username,
-                imp_uid,
-            ),
-        )
-        created = conn.execute("SELECT * FROM reports WHERE id = ?", (cur.lastrowid,)).fetchone()
-    return dict(created)
-
-
-@app.patch("/api/reports/{report_id}/status", dependencies=[Depends(verify_admin)])
-def update_report_status(report_id: int, payload: StatusUpdate):
-    with get_db() as conn:
-        existing = conn.execute("SELECT id FROM reports WHERE id = ?", (report_id,)).fetchone()
-        if not existing:
-            raise HTTPException(status_code=404, detail="Report not found.")
-        conn.execute("UPDATE reports SET category = ? WHERE id = ?", (payload.category, report_id))
-        updated = conn.execute("SELECT * FROM reports WHERE id = ?", (report_id,)).fetchone()
-    return dict(updated)
-
-
-@app.delete("/api/reports/{report_id}", dependencies=[Depends(verify_admin)])
-def delete_report(report_id: int):
-    with get_db() as conn:
-        cur = conn.execute("DELETE FROM reports WHERE id = ?", (report_id,))
-        if cur.rowcount == 0:
-            raise HTTPException(status_code=404, detail="Report not found.")
-    return {"deleted": True, "id": report_id}
-
-
 @app.get("/api/stats")
 def get_stats():
+    with get_conn() as conn:
+        table, mapping = inspect_primary_table(conn)
+        if not table:
+            raise HTTPException(status_code=404, detail="No reports table found in PostgreSQL schema.")
+
+        conditions: list[str] = []
+        if mapping["approved"]:
+            conditions.append(f"{quote_ident(mapping['approved'])} = TRUE")
+        elif mapping["status"]:
+            conditions.append(
+                f"LOWER(COALESCE({quote_ident(mapping['status'])}::text, '')) NOT IN ('pending', 'rejected', 'draft', 'denied', 'unverified')"
+            )
+        where_sql = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        rows = conn.execute(f"SELECT * FROM {quote_ident(table)} {where_sql}").fetchall()
+
     by_category = {"scams": 0, "impersonation": 0, "appealed": 0}
-    live_total_reports = 0
-    live_total_amount = 0.0
+    total_amount = 0.0
+    for r in rows:
+        mapped = map_row(dict(r), mapping)
+        by_category[mapped["category"]] += 1
+        total_amount += float(mapped["amount"] or 0)
 
-    with get_db() as conn:
-        rows = conn.execute(
-            "SELECT category, COUNT(*) as cnt, COALESCE(SUM(amount), 0) as amt FROM reports GROUP BY category"
-        ).fetchall()
-
-    for row in rows:
-        cat = row["category"]
-        if cat in by_category:
-            by_category[cat] = int(row["cnt"])
-        live_total_reports += int(row["cnt"])
-        live_total_amount += float(row["amt"] or 0)
-
+    total_reports = len(rows)
     return {
         "by_category": by_category,
-        "live_total_reports": live_total_reports,
-        "live_total_amount": round(live_total_amount, 2),
-        "verified_reports": 5376 + live_total_reports,
-        "total_scam_reports": 19124 + live_total_reports,
-        "lost_to_scams": round(2873038 + live_total_amount),
+        "live_total_reports": total_reports,
+        "live_total_amount": round(total_amount, 2),
+        "verified_reports": total_reports,
+        "total_scam_reports": by_category["scams"],
+        "lost_to_scams": round(total_amount, 2),
         "average_handling_time": "24 Hours",
     }

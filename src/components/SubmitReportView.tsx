@@ -7,11 +7,10 @@ import { openExternalUrl, triggerHaptic } from '../lib/telegram';
 import { TelegramPlaneIcon } from './BrandAvatar';
 
 interface SubmitReportViewProps {
-  activeReports: Report[];
-  onReportCreated: (report: Report, offlineFallback: boolean) => void;
+  onReportCreated: (report: Report) => void;
 }
 
-export function SubmitReportView({ activeReports, onReportCreated }: SubmitReportViewProps) {
+export function SubmitReportView({ onReportCreated }: SubmitReportViewProps) {
   const [category, setCategory] = useState<ReportCategory>('scams');
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
@@ -31,7 +30,7 @@ export function SubmitReportView({ activeReports, onReportCreated }: SubmitRepor
 
   // Bot command tester state
   const [botCommand, setBotCommand] = useState(
-    '/addreport @scammer_demo | 8899112233 | 350 | https://t.me/FraudsWatchlist | Took $350 USDT for an account transfer and blocked buyer immediately.'
+    '/addreport @username | 1234567890 | 0 | https://t.me/FraudsWatchlist | Describe the incident with verified evidence.'
   );
   const [botSubmitting, setBotSubmitting] = useState(false);
   const [botResult, setBotResult] = useState<{ ok: boolean; text: string } | null>(null);
@@ -43,31 +42,24 @@ export function SubmitReportView({ activeReports, onReportCreated }: SubmitRepor
     setSubmitting(true);
 
     try {
-      const { report: created, offlineFallback } = await createReport(
-        {
-          category,
-          display_name: displayName.trim() || username.replace(/^@/, '').trim(),
-          username: username.trim(),
-          uid: uid.trim(),
-          amount: Number(amount) || 0,
-          proof_link: proofLink.trim() || LINKS.CHANNEL,
-          description: description.trim(),
-          real_name: category === 'impersonation' ? realName.trim() : undefined,
-          real_username: category === 'impersonation' ? realUsername.trim() : undefined,
-          real_uid: category === 'impersonation' ? realUid.trim() : undefined,
-          imp_name: category === 'impersonation' ? displayName.trim() : undefined,
-          imp_username: category === 'impersonation' ? username.trim() || 'N/A' : undefined,
-          imp_uid: category === 'impersonation' ? uid.trim() : undefined,
-        },
-        activeReports
-      );
+      const created = await createReport({
+        category,
+        display_name: displayName.trim() || username.replace(/^@/, '').trim(),
+        username: username.trim(),
+        uid: uid.trim(),
+        amount: Number(amount) || 0,
+        proof_link: proofLink.trim() || LINKS.CHANNEL,
+        description: description.trim(),
+        real_name: category === 'impersonation' ? realName.trim() : undefined,
+        real_username: category === 'impersonation' ? realUsername.trim() : undefined,
+        real_uid: category === 'impersonation' ? realUid.trim() : undefined,
+        imp_name: category === 'impersonation' ? displayName.trim() : undefined,
+        imp_username: category === 'impersonation' ? username.trim() || 'N/A' : undefined,
+        imp_uid: category === 'impersonation' ? uid.trim() : undefined,
+      });
 
       triggerHaptic('success');
-      setSuccessMsg(
-        offlineFallback
-          ? `Saved ${created.report_no} locally and updated Platform Statistics.`
-          : `Saved ${created.report_no} to live SQLite database and updated Platform Statistics.`
-      );
+      setSuccessMsg(`Saved ${created.report_no} to Neon PostgreSQL and refreshed Platform Statistics.`);
       setDisplayName('');
       setUsername('');
       setUid('');
@@ -76,9 +68,9 @@ export function SubmitReportView({ activeReports, onReportCreated }: SubmitRepor
       setRealName('');
       setRealUsername('');
       setRealUid('');
-      onReportCreated(created, offlineFallback);
+      onReportCreated(created);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Unable to save report.');
+      setError(err instanceof Error ? err.message : 'Unable to save report to database.');
     } finally {
       setSubmitting(false);
     }
@@ -89,10 +81,10 @@ export function SubmitReportView({ activeReports, onReportCreated }: SubmitRepor
     setBotResult(null);
     setBotSubmitting(true);
     try {
-      const res = await runBotAddReportCommand(botCommand, activeReports);
+      const res = await runBotAddReportCommand(botCommand);
       triggerHaptic('success');
       setBotResult({ ok: true, text: res.message });
-      onReportCreated(res.report, res.offlineFallback);
+      onReportCreated(res.report);
     } catch (err) {
       setBotResult({
         ok: false,
@@ -147,7 +139,7 @@ export function SubmitReportView({ activeReports, onReportCreated }: SubmitRepor
         <div>
           <h2 className="font-display text-xl font-bold text-white">Publish Report to Database</h2>
           <p className="mt-1 text-xs text-[#71717A]">
-            Persists immediately via POST /api/reports into SQLite and updates Platform Statistics.
+            Persists immediately via POST /api/reports into Neon PostgreSQL and updates Platform Statistics.
           </p>
         </div>
 

@@ -23,7 +23,7 @@ export function ReportListRow({ report, onViewReport }: ReportListRowProps) {
   };
 
   if (report.category === 'impersonation') {
-    const targetName = report.real_name || report.display_name;
+    const subtitle = report.real_name ? `Impersonating ${report.real_name}` : report.description;
 
     return (
       <div className="p-5 transition-colors hover:bg-[#15171B]">
@@ -31,18 +31,32 @@ export function ReportListRow({ report, onViewReport }: ReportListRowProps) {
           <div className="space-y-2 min-w-0">
             <h3 className="font-display text-lg font-bold text-white leading-snug break-words">
               {report.display_name}
+              {report.username && (
+                <>
+                  <span className="mx-1.5 font-normal text-[#71717A]">-</span>
+                  <span className="underline decoration-white/80 underline-offset-4 break-all">
+                    {report.username}
+                  </span>
+                </>
+              )}
             </h3>
-            <p className="text-sm text-[#D4D4D8]">Impersonating {targetName}</p>
+            <p className="text-sm text-[#D4D4D8] line-clamp-2">{subtitle}</p>
             <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+              <span className="font-mono text-xs text-[#71717A] tabular-nums">{report.report_no}</span>
               <span className="font-mono text-xs italic text-[#9CA3AF] tabular-nums">
-                UID: {report.uid}
+                UID: {report.uid || 'N/A'}
               </span>
-              <CopyButton value={report.uid} label="Copy UID" />
+              {report.uid && <CopyButton value={report.uid} label="Copy UID" />}
             </div>
-            <div className="pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
               <span className="inline-flex items-center rounded-full border border-[#6E2329] bg-[#271013] px-3 py-0.5 text-xs font-medium text-[#F87171]">
                 Impersonation
               </span>
+              {report.status && (
+                <span className="inline-flex items-center rounded-full border border-amber-600/40 bg-amber-950/40 px-2.5 py-0.5 text-xs font-medium text-amber-300">
+                  {report.status}
+                </span>
+              )}
             </div>
           </div>
 
@@ -80,9 +94,9 @@ export function ReportListRow({ report, onViewReport }: ReportListRowProps) {
                 </>
               )}
             </h3>
-            {report.category === 'appealed' && (
+            {(report.category === 'appealed' || report.appeal_status) && (
               <span className="inline-flex items-center rounded-full border border-amber-600/50 bg-amber-950/50 px-2.5 py-0.5 text-xs font-semibold text-amber-400">
-                Resolved
+                {report.appeal_status || 'Resolved'}
               </span>
             )}
           </div>
@@ -90,10 +104,11 @@ export function ReportListRow({ report, onViewReport }: ReportListRowProps) {
           <p className="text-sm text-[#D4D4D8] line-clamp-2 leading-relaxed">{report.description}</p>
 
           <div className="flex flex-wrap items-center gap-2.5 pt-0.5">
+            <span className="font-mono text-xs text-[#71717A] tabular-nums">{report.report_no}</span>
             <span className="font-mono text-xs italic text-[#9CA3AF] tabular-nums">
-              UID: {report.uid}
+              UID: {report.uid || 'N/A'}
             </span>
-            <CopyButton value={report.uid} label="Copy UID" />
+            {report.uid && <CopyButton value={report.uid} label="Copy UID" />}
           </div>
         </div>
 

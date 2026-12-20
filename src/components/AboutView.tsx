@@ -1,19 +1,27 @@
-import { RefreshCw, Shield, Target, Users } from 'lucide-react';
+import { AlertCircle, RefreshCw, Shield, Target, Users } from 'lucide-react';
 import type { PlatformStats } from '../types';
 
 interface AboutViewProps {
   stats: PlatformStats | null;
+  loading?: boolean;
+  error?: string | null;
   refreshing?: boolean;
   onRefreshStats?: () => void;
 }
 
-export function AboutView({ stats, refreshing = false, onRefreshStats }: AboutViewProps) {
-  const verifiedReports = stats ? stats.verified_reports.toLocaleString('en-US') : '5,394';
+export function AboutView({
+  stats,
+  loading = false,
+  error = null,
+  refreshing = false,
+  onRefreshStats,
+}: AboutViewProps) {
+  const verifiedReports = stats ? stats.verified_reports.toLocaleString('en-US') : '—';
   const lostToScams = stats
     ? `$${Math.round(stats.lost_to_scams).toLocaleString('en-US')}`
-    : '$2,876,849';
-  const totalScamReports = stats ? stats.total_scam_reports.toLocaleString('en-US') : '19,142';
-  const handlingTime = stats?.average_handling_time || '24 Hours';
+    : '—';
+  const totalScamReports = stats ? stats.total_scam_reports.toLocaleString('en-US') : '—';
+  const handlingTime = stats?.average_handling_time || '—';
 
   return (
     <section className="space-y-8 max-w-4xl mx-auto">
@@ -87,52 +95,59 @@ export function AboutView({ stats, refreshing = false, onRefreshStats }: AboutVi
               <button
                 type="button"
                 onClick={onRefreshStats}
-                disabled={refreshing}
+                disabled={refreshing || loading}
                 aria-label="Refresh platform statistics"
                 title="Refresh statistics"
                 className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-[#22252A] bg-[#16181D] text-[#A1A1AA] hover:border-[#3A404B] hover:text-white transition-colors disabled:opacity-50 cursor-pointer"
               >
-                <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${refreshing || loading ? 'animate-spin' : ''}`} />
               </button>
             )}
           </div>
-          {stats && (
+          {stats && !error && (
             <p className="text-xs text-[#71717A] tabular-nums">
-              {stats.by_category.scams} active scams ·{' '}
-              {stats.by_category.impersonation} impersonations · {stats.by_category.appealed} appealed
+              {stats.by_category.scams} scams · {stats.by_category.impersonation} impersonations ·{' '}
+              {stats.by_category.appealed} appealed
             </p>
           )}
         </div>
 
-        <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-center">
-          <div className="space-y-1.5 py-2">
-            <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#22C55E] tabular-nums">
-              {verifiedReports}+
-            </p>
-            <p className="text-sm text-[#A1A1AA]">Verified Reports</p>
+        {error ? (
+          <div className="mt-6 rounded-xl border border-red-700/40 bg-red-950/30 px-4 py-3 text-sm text-red-200 flex items-center justify-center gap-2.5">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-400" />
+            <span>{error}</span>
           </div>
+        ) : (
+          <div className="mt-7 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 text-center">
+            <div className="space-y-1.5 py-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#22C55E] tabular-nums">
+                {loading && !stats ? '...' : verifiedReports}
+              </p>
+              <p className="text-sm text-[#A1A1AA]">Verified Reports</p>
+            </div>
 
-          <div className="space-y-1.5 py-2">
-            <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#38BDF8] tabular-nums">
-              {lostToScams}
-            </p>
-            <p className="text-sm text-[#A1A1AA]">Lost to Scams</p>
-          </div>
+            <div className="space-y-1.5 py-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#38BDF8] tabular-nums">
+                {loading && !stats ? '...' : lostToScams}
+              </p>
+              <p className="text-sm text-[#A1A1AA]">Lost to Scams</p>
+            </div>
 
-          <div className="space-y-1.5 py-2">
-            <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#C084FC] tabular-nums">
-              {totalScamReports}+
-            </p>
-            <p className="text-sm text-[#A1A1AA]">Total Scam Reports</p>
-          </div>
+            <div className="space-y-1.5 py-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#C084FC] tabular-nums">
+                {loading && !stats ? '...' : totalScamReports}
+              </p>
+              <p className="text-sm text-[#A1A1AA]">Total Scam Reports</p>
+            </div>
 
-          <div className="space-y-1.5 py-2">
-            <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#EAB308] tabular-nums">
-              {handlingTime}
-            </p>
-            <p className="text-sm text-[#A1A1AA]">Average Handling Time</p>
+            <div className="space-y-1.5 py-2">
+              <p className="font-display text-3xl sm:text-4xl font-extrabold text-[#EAB308] tabular-nums">
+                {loading && !stats ? '...' : handlingTime}
+              </p>
+              <p className="text-sm text-[#A1A1AA]">Average Handling Time</p>
+            </div>
           </div>
-        </div>
+        )}
       </article>
     </section>
   );

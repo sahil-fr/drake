@@ -72,14 +72,3 @@ export function TelegramPlaneIcon({ className = 'w-4 h-4' }: { className?: strin
     </svg>
   );
 }
-
-export function OguBadgeIcon({ className = 'w-5 h-5' }: { className?: string }) {
-  return (
-    <span
-      className={`inline-flex items-center justify-center font-display font-extrabold tracking-tighter text-[11px] text-[#71717A] ${className}`}
-      aria-hidden="true"
-    >
-      OG
-    </span>
-  );
-}

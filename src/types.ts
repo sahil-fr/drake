@@ -5,7 +5,7 @@ export type LayoutMode = 'cards' | 'list';
 export type AppView = 'database' | 'directory' | 'projects' | 'about' | 'submit';
 
 export interface Report {
-  id: number;
+  id: number | string;
   report_no: string;
   category: ReportCategory;
   display_name: string;
@@ -14,6 +14,8 @@ export interface Report {
   amount: number;
   description: string;
   proof_link: string;
+  appeal_status?: string | null;
+  status?: string | null;
   real_name?: string | null;
   real_username?: string | null;
   real_uid?: string | null;
@@ -63,10 +65,8 @@ export interface TrustedProfile {
   handle: string;
   uid: string;
   role: string;
+  avatarUrl: string;
   telegramUrl: string;
-  oguUrl: string;
-  avatarBg: string;
-  avatarAccent: string;
   initials: string;
 }
 
@@ -76,6 +76,7 @@ export interface ProjectItem {
   title: string;
   description: string;
   url: string;
+  logoUrl?: string;
   badgeText: string;
   accentColor: string;
 }

@@ -9,9 +9,8 @@ import { CopyButton } from './CopyButton';
 
 interface ReportDetailModalProps {
   report: Report | null;
-  activeReports?: Report[];
   onClose: () => void;
-  onReportUpdated?: (updated: Report, offlineFallback: boolean) => void;
+  onReportUpdated?: (updated: Report) => void;
 }
 
 function formatAmount(amount: number): string {
@@ -23,7 +22,6 @@ function formatAmount(amount: number): string {
 
 export function ReportDetailModal({
   report,
-  activeReports,
   onClose,
   onReportUpdated,
 }: ReportDetailModalProps) {
@@ -47,20 +45,16 @@ export function ReportDetailModal({
     setUpdating(true);
     setStatusFeedback(null);
     try {
-      const { report: updated, offlineFallback } = await updateReportStatus(
-        report.id,
-        nextCategory,
-        activeReports
-      );
+      const updated = await updateReportStatus(report.id, nextCategory);
       triggerHaptic('success');
-      onReportUpdated?.(updated, offlineFallback);
+      onReportUpdated?.(updated);
       setStatusFeedback(
         nextCategory === 'appealed'
           ? 'Status updated to Appealed / Resolved.'
           : 'Report restored to active Scams list.'
       );
     } catch (err) {
-      setStatusFeedback(err instanceof Error ? err.message : 'Unable to update status while offline.');
+      setStatusFeedback(err instanceof Error ? err.message : 'Unable to update report status.');
     } finally {
       setUpdating(false);
     }
@@ -119,54 +113,68 @@ export function ReportDetailModal({
 
         {/* UID & Status Row */}
         <div className="mt-3 flex flex-wrap items-center gap-2.5">
-          {report.category === 'appealed' && (
+          {(report.category === 'appealed' || report.appeal_status) && (
             <span className="inline-flex items-center rounded-full border border-amber-600/50 bg-amber-950/50 px-3 py-0.5 text-xs font-semibold text-amber-400">
-              Resolved
+              {report.appeal_status || 'Resolved'}
             </span>
           )}
           {report.category === 'impersonation' && (
-            <span className="inline-flex items-center rounded-full border border-[#6E2329] bg-[#271013] px-3 py-0.5 text-xs font-semibold text-[#F87171]">
-              Impersonation
-            </span>
+            <>
+              <span className="inline-flex items-center rounded-full border border-[#6E2329] bg-[#271013] px-3 py-0.5 text-xs font-semibold text-[#F87171]">
+                Impersonation
+              </span>
+              {report.status && (
+                <span className="inline-flex items-center rounded-full border border-amber-600/40 bg-amber-950/40 px-2.5 py-0.5 text-xs font-medium text-amber-300">
+                  {report.status}
+                </span>
+              )}
+            </>
           )}
           <span className="font-mono text-sm italic text-[#9CA3AF] tabular-nums">
-            UID: {report.uid}
+            UID: {report.uid || 'N/A'}
           </span>
         </div>
 
-        <div className="mt-2.5">
-          <CopyButton value={report.uid} label="Copy UID" />
-        </div>
-
-        {/* Impersonation identity comparison when applicable */}
-        {report.category === 'impersonation' && (
-          <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div className="rounded-xl border border-[#1E3A5F] bg-[#0E1826] p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#38BDF8]">Real User</span>
-                <span className="h-2 w-2 rounded-full bg-[#0EA5E9]" aria-hidden="true" />
-              </div>
-              <p className="mt-2 text-sm font-semibold text-white">{report.real_name || report.display_name}</p>
-              <p className="text-xs text-[#94A3B8] underline underline-offset-2">
-                {report.real_username || 'N/A'}
-              </p>
-              <p className="mt-1 font-mono text-xs text-[#CBD5E1] tabular-nums">
-                ID: {report.real_uid || 'N/A'}
-              </p>
-            </div>
-            <div className="rounded-xl border border-[#5B1D22] bg-[#210E11] p-3.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-[#F87171]">Impersonator</span>
-                <span className="h-2 w-2 rounded-full bg-[#EF4444]" aria-hidden="true" />
-              </div>
-              <p className="mt-2 text-sm font-semibold text-white">{report.imp_name || report.display_name}</p>
-              <p className="text-xs text-[#FCA5A5]">{report.imp_username || report.username || 'N/A'}</p>
-              <p className="mt-1 font-mono text-xs text-[#FECACA] tabular-nums">
-                ID: {report.imp_uid || report.uid}
-              </p>
-            </div>
+        {report.uid && (
+          <div className="mt-2.5">
+            <CopyButton value={report.uid} label="Copy UID" />
           </div>
         )}
+
+        {/* Impersonation identity details */}
+        {report.category === 'impersonation' && (() => {
+          const hasRealUser = Boolean(report.real_name || report.real_username || report.real_uid);
+          return (
+            <div className={`mt-4 grid grid-cols-1 ${hasRealUser ? 'sm:grid-cols-2' : ''} gap-3`}>
+              {hasRealUser && (
+                <div className="rounded-xl border border-[#1E3A5F] bg-[#0E1826] p-3.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-semibold text-[#38BDF8]">Real User</span>
+                    <span className="h-2 w-2 rounded-full bg-[#0EA5E9]" aria-hidden="true" />
+                  </div>
+                  <p className="mt-2 text-sm font-semibold text-white">{report.real_name || 'N/A'}</p>
+                  <p className="text-xs text-[#94A3B8] underline underline-offset-2">
+                    {report.real_username || 'N/A'}
+                  </p>
+                  <p className="mt-1 font-mono text-xs text-[#CBD5E1] tabular-nums">
+                    ID: {report.real_uid || 'N/A'}
+                  </p>
+                </div>
+              )}
+              <div className="rounded-xl border border-[#5B1D22] bg-[#210E11] p-3.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-semibold text-[#F87171]">Impersonator</span>
+                  <span className="h-2 w-2 rounded-full bg-[#EF4444]" aria-hidden="true" />
+                </div>
+                <p className="mt-2 text-sm font-semibold text-white">{report.imp_name || report.display_name}</p>
+                <p className="text-xs text-[#FCA5A5]">{report.imp_username || report.username || 'N/A'}</p>
+                <p className="mt-1 font-mono text-xs text-[#FECACA] tabular-nums">
+                  ID: {report.imp_uid || report.uid || 'N/A'}
+                </p>
+              </div>
+            </div>
+          );
+        })()}
 
         {/* Report Description */}
         <div className="mt-5 pt-4 border-t border-[#22252A]">

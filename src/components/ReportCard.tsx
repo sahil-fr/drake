@@ -29,13 +29,15 @@ export function ReportCard({ report, onViewReport }: ReportCardProps) {
   };
 
   if (report.category === 'impersonation') {
-    const realName = report.real_name || report.display_name;
+    const hasRealUser = Boolean(report.real_name || report.real_username || report.real_uid);
+    const realName = report.real_name || 'N/A';
     const realUsername = report.real_username || 'N/A';
     const realUid = report.real_uid || 'N/A';
 
     const impName = report.imp_name || report.display_name;
     const impUsername = report.imp_username || report.username || 'N/A';
-    const impUid = report.imp_uid || report.uid;
+    const impUid = report.imp_uid || report.uid || 'N/A';
+    const displayUid = report.uid || 'N/A';
 
     return (
       <article className="flex flex-col justify-between rounded-2xl border border-[#22252A] bg-[#111214] p-5 transition-colors hover:border-[#30353E]">
@@ -49,50 +51,51 @@ export function ReportCard({ report, onViewReport }: ReportCardProps) {
 
           <div className="mt-3 flex flex-wrap items-center gap-2.5">
             <span className="font-mono text-xs italic text-[#9CA3AF] tabular-nums">
-              UID: {report.uid}
+              UID: {displayUid}
             </span>
-            <CopyButton value={report.uid} label="Copy UID" />
+            {report.uid && <CopyButton value={report.uid} label="Copy UID" />}
           </div>
 
-          {/* Real User vs Impersonator stacked comparison cards */}
+          {/* Stacked comparison when real user exists, otherwise show reported impersonator card */}
           <div className="mt-4 space-y-3">
-            {/* Real User Card */}
-            <div className="rounded-xl border border-[#1E3A5F] bg-[#0E1826] p-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-semibold text-[#38BDF8]">Real User</span>
-                <span className="h-2.5 w-2.5 rounded-full bg-[#0EA5E9]" aria-hidden="true" />
-              </div>
+            {hasRealUser && (
+              <div className="rounded-xl border border-[#1E3A5F] bg-[#0E1826] p-4">
+                <div className="flex items-center justify-between">
+                  <span className="text-sm font-semibold text-[#38BDF8]">Real User</span>
+                  <span className="h-2.5 w-2.5 rounded-full bg-[#0EA5E9]" aria-hidden="true" />
+                </div>
 
-              <div className="mt-3 space-y-2.5">
-                <div>
-                  <p className="text-[11px] font-medium tracking-wider text-[#64748B]">DISPLAY NAME</p>
-                  <p className="mt-0.5 text-sm font-medium text-white break-words">{realName}</p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-medium tracking-wider text-[#64748B]">USERNAME</p>
-                  <p className="mt-0.5 text-sm font-medium text-white">
-                    {realUsername !== 'N/A' ? (
-                      <span className="underline decoration-white/60 underline-offset-4">{realUsername}</span>
-                    ) : (
-                      <span className="text-[#94A3B8]">N/A</span>
-                    )}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-[11px] font-medium tracking-wider text-[#64748B]">USER ID</p>
-                  <div className="mt-1 flex flex-wrap items-center gap-2.5">
-                    <span className="font-mono text-sm text-white tabular-nums">{realUid}</span>
-                    {realUid !== 'N/A' && (
-                      <CopyButton
-                        value={realUid}
-                        label="Copy"
-                        className="border-[#1E3A5F] bg-[#132236]"
-                      />
-                    )}
+                <div className="mt-3 space-y-2.5">
+                  <div>
+                    <p className="text-[11px] font-medium tracking-wider text-[#64748B]">DISPLAY NAME</p>
+                    <p className="mt-0.5 text-sm font-medium text-white break-words">{realName}</p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium tracking-wider text-[#64748B]">USERNAME</p>
+                    <p className="mt-0.5 text-sm font-medium text-white">
+                      {realUsername !== 'N/A' ? (
+                        <span className="underline decoration-white/60 underline-offset-4">{realUsername}</span>
+                      ) : (
+                        <span className="text-[#94A3B8]">N/A</span>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[11px] font-medium tracking-wider text-[#64748B]">USER ID</p>
+                    <div className="mt-1 flex flex-wrap items-center gap-2.5">
+                      <span className="font-mono text-sm text-white tabular-nums">{realUid}</span>
+                      {realUid !== 'N/A' && (
+                        <CopyButton
+                          value={realUid}
+                          label="Copy"
+                          className="border-[#1E3A5F] bg-[#132236]"
+                        />
+                      )}
+                    </div>
                   </div>
                 </div>
               </div>
-            </div>
+            )}
 
             {/* Impersonator Card */}
             <div className="rounded-xl border border-[#5B1D22] bg-[#210E11] p-4">
@@ -120,23 +123,36 @@ export function ReportCard({ report, onViewReport }: ReportCardProps) {
                   <p className="text-[11px] font-medium tracking-wider text-[#9A6B70]">USER ID</p>
                   <div className="mt-1 flex flex-wrap items-center gap-2.5">
                     <span className="font-mono text-sm text-white tabular-nums">{impUid}</span>
-                    <CopyButton
-                      value={impUid}
-                      label="Copy"
-                      className="border-[#5B1D22] bg-[#2E1317]"
-                    />
+                    {impUid !== 'N/A' && (
+                      <CopyButton
+                        value={impUid}
+                        label="Copy"
+                        className="border-[#5B1D22] bg-[#2E1317]"
+                      />
+                    )}
                   </div>
                 </div>
               </div>
             </div>
+
+            {!hasRealUser && (
+              <p className="text-xs leading-relaxed text-[#A1A1AA]">{report.description}</p>
+            )}
           </div>
         </div>
 
         <div className="mt-4 pt-3 border-t border-[#1D2026] space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="inline-flex items-center rounded-full border border-[#6E2329] bg-[#271013] px-3 py-0.5 text-xs font-medium text-[#F87171]">
-              Impersonation
-            </span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="inline-flex items-center rounded-full border border-[#6E2329] bg-[#271013] px-3 py-0.5 text-xs font-medium text-[#F87171]">
+                Impersonation
+              </span>
+              {report.status && (
+                <span className="inline-flex items-center rounded-full border border-amber-600/40 bg-amber-950/40 px-2.5 py-0.5 text-xs font-medium text-amber-300">
+                  {report.status}
+                </span>
+              )}
+            </div>
             <span className="font-mono text-xs text-[#71717A] tabular-nums">{report.report_no}</span>
           </div>
 
@@ -185,15 +201,18 @@ export function ReportCard({ report, onViewReport }: ReportCardProps) {
 
         {/* Status / UID / Copy Row */}
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {isAppealed && (
+          {(isAppealed || report.appeal_status) && (
             <span className="inline-flex items-center rounded-full border border-amber-600/50 bg-amber-950/50 px-3 py-0.5 text-xs font-semibold text-amber-400">
-              Resolved
+              {report.appeal_status || 'Resolved'}
             </span>
           )}
           <span className="font-mono text-xs italic text-[#9CA3AF] tabular-nums">
-            UID: {report.uid}
+            UID: {report.uid || 'N/A'}
           </span>
-          <CopyButton value={report.uid} label="Copy UID" />
+          {report.uid && <CopyButton value={report.uid} label="Copy UID" />}
+          <span className="ml-auto font-mono text-xs text-[#71717A] tabular-nums">
+            {report.report_no}
+          </span>
         </div>
 
         {/* Divider + Summary */}
